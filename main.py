@@ -1,6 +1,6 @@
 import os
 import sys
-from math import gcd, isqrt
+from math import gcd, isqrt, prod
 
 # Deterministic Miller-Rabin bases for n < 2^64, plus smaller sets that
 # are proven sufficient below the thresholds used in is_prime().
@@ -14,9 +14,10 @@ PRIMES_UNDER_64 = frozenset(
 
 
 def build_chunks(limit=1000):
-    """Group the primes up to `limit` into chunks whose product stays
-    below 2^62, so one gcd per chunk tests many small primes at once.
-    Returns a list of (chunk_product, tuple_of_primes)."""
+    """Group the primes from 53 up to `limit` into chunks whose product
+    stays below 2^62, so one gcd per chunk tests many small primes at
+    once. Returns a list of (chunk_product, tuple_of_primes). Built
+    lazily: prime-only runs never pay for it."""
     sieve = bytearray(b"\x01") * (limit + 1)
     sieve[0:2] = b"\x00\x00"
     for i in range(2, isqrt(limit) + 1):
@@ -27,7 +28,7 @@ def build_chunks(limit=1000):
     chunks = []
     product = 1
     group = []
-    for p in range(2, limit + 1):
+    for p in range(53, limit + 1):
         if not sieve[p]:
             continue
         if product * p >= 1 << 62:
@@ -41,9 +42,17 @@ def build_chunks(limit=1000):
     return chunks
 
 
-CHUNKS = build_chunks()
-FIRST_PRODUCT, FIRST_PRIMES = CHUNKS[0]
-REST_CHUNKS = CHUNKS[1:]
+FIRST_PRIMES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47)
+FIRST_PRODUCT = prod(FIRST_PRIMES)
+REST_CHUNKS = None
+
+
+def rest_chunks():
+    """The stripping chunks for primes 53..1000, built on first use."""
+    global REST_CHUNKS
+    if REST_CHUNKS is None:
+        REST_CHUNKS = build_chunks()
+    return REST_CHUNKS
 
 
 def is_prime(n):
@@ -156,7 +165,7 @@ def sigma(x):
             return sigma_from(factors)
     # m is composite with no prime factor below 53: strip the remaining
     # small primes (up to 1000) by chunk gcds before resorting to rho.
-    for product, primes in REST_CHUNKS:
+    for product, primes in rest_chunks():
         if m == 1:
             break
         if primes[0] * primes[0] > m:
